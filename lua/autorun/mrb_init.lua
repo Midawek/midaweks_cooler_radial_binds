@@ -2,7 +2,7 @@
 
 local files = {
     "mrb_main.lua",
-    "mrb_menu.lua",
+    "mcrb_menu.lua",
     "mrb_debug.lua"
 }
 
