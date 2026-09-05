@@ -151,7 +151,7 @@ end
 
 function MCRB:OpenMenu()
     if MCRB.Menu then
-        MCRB.log(self, "Menu already exists! This shouldn't happen. Removing...")
+        -- MCRB.log(self, "Menu already exists! This shouldn't happen. Removing...")
         MCRB.Menu:Remove()
     end
 
