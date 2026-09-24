@@ -194,6 +194,16 @@ function MCRB.RadialEditor:Open()
     closeBtn.DoClick = function()
         self:Close()
     end
+    
+    -- Customization panel (left side)
+    self.customPanel = vgui.Create("DPanel", self.frame)
+    self.customPanel:SetSize(300, 600)
+    self.customPanel:SetPos(20, 150)
+    self.customPanel.Paint = function(pnl, w, h)
+        draw.RoundedBox(8, 0, 0, w, h, Color(30, 30, 30, 240))
+    end
+    
+    self:BuildCustomizationPanel()
 
     self:BuildEditPanel()
 
@@ -226,6 +236,123 @@ function MCRB.RadialEditor:Open()
         end
         self.selectedSegment = nil
         self:BuildEditPanel()
+    end
+end
+
+function MCRB.RadialEditor:BuildCustomizationPanel()
+    if not IsValid(self.customPanel) then return end
+    
+    self.customPanel:Clear()
+    
+    local yOffset = 10
+    
+    -- Title
+    local title = vgui.Create("DLabel", self.customPanel)
+    title:SetPos(10, yOffset)
+    title:SetSize(280, 25)
+    title:SetFont("DermaLarge")
+    title:SetText("Appearance")
+    title:SetTextColor(Color(255, 255, 255))
+    yOffset = yOffset + 35
+    
+    -- Base Color
+    local baseLabel = vgui.Create("DLabel", self.customPanel)
+    baseLabel:SetPos(10, yOffset)
+    baseLabel:SetSize(280, 20)
+    baseLabel:SetText("Base Color:")
+    baseLabel:SetTextColor(Color(255, 255, 255))
+    yOffset = yOffset + 20
+    
+    local baseMixer = vgui.Create("DColorMixer", self.customPanel)
+    baseMixer:SetPos(10, yOffset)
+    baseMixer:SetSize(280, 80)
+    baseMixer:SetPalette(false)
+    baseMixer:SetAlphaBar(false)
+    baseMixer:SetWangs(true)
+    baseMixer:SetColor(MCRB:HexToColor(MCRB.Colour:GetString()))
+    baseMixer.ValueChanged = function(self, col)
+        local hex = string.format("%02X%02X%02X", col.r, col.g, col.b)
+        MCRB.Colour:SetString(hex)
+    end
+    yOffset = yOffset + 90
+    
+    -- Selected Color
+    local selLabel = vgui.Create("DLabel", self.customPanel)
+    selLabel:SetPos(10, yOffset)
+    selLabel:SetSize(280, 20)
+    selLabel:SetText("Selected Color:")
+    selLabel:SetTextColor(Color(255, 255, 255))
+    yOffset = yOffset + 20
+    
+    local selMixer = vgui.Create("DColorMixer", self.customPanel)
+    selMixer:SetPos(10, yOffset)
+    selMixer:SetSize(280, 80)
+    selMixer:SetPalette(false)
+    selMixer:SetAlphaBar(false)
+    selMixer:SetWangs(true)
+    selMixer:SetColor(MCRB:HexToColor(MCRB.SelectedColour:GetString()))
+    selMixer.ValueChanged = function(self, col)
+        local hex = string.format("%02X%02X%02X", col.r, col.g, col.b)
+        MCRB.SelectedColour:SetString(hex)
+    end
+    yOffset = yOffset + 90
+    
+    -- Font Color
+    local fontLabel = vgui.Create("DLabel", self.customPanel)
+    fontLabel:SetPos(10, yOffset)
+    fontLabel:SetSize(280, 20)
+    fontLabel:SetText("Font Color:")
+    fontLabel:SetTextColor(Color(255, 255, 255))
+    yOffset = yOffset + 20
+    
+    local fontMixer = vgui.Create("DColorMixer", self.customPanel)
+    fontMixer:SetPos(10, yOffset)
+    fontMixer:SetSize(280, 80)
+    fontMixer:SetPalette(false)
+    fontMixer:SetAlphaBar(false)
+    fontMixer:SetWangs(true)
+    fontMixer:SetColor(MCRB:HexToColor(MCRB.FontColour:GetString()))
+    fontMixer.ValueChanged = function(self, col)
+        local hex = string.format("%02X%02X%02X", col.r, col.g, col.b)
+        MCRB.FontColour:SetString(hex)
+    end
+    yOffset = yOffset + 90
+    
+    -- Font Selected Color
+    local fontSelLabel = vgui.Create("DLabel", self.customPanel)
+    fontSelLabel:SetPos(10, yOffset)
+    fontSelLabel:SetSize(280, 20)
+    fontSelLabel:SetText("Selected Font Color:")
+    fontSelLabel:SetTextColor(Color(255, 255, 255))
+    yOffset = yOffset + 20
+    
+    local fontSelMixer = vgui.Create("DColorMixer", self.customPanel)
+    fontSelMixer:SetPos(10, yOffset)
+    fontSelMixer:SetSize(280, 80)
+    fontSelMixer:SetPalette(false)
+    fontSelMixer:SetAlphaBar(false)
+    fontSelMixer:SetWangs(true)
+    fontSelMixer:SetColor(MCRB:HexToColor(MCRB.FontSelectedColour:GetString()))
+    fontSelMixer.ValueChanged = function(self, col)
+        local hex = string.format("%02X%02X%02X", col.r, col.g, col.b)
+        MCRB.FontSelectedColour:SetString(hex)
+    end
+    yOffset = yOffset + 90
+    
+    -- Font Selector
+    local fontNameLabel = vgui.Create("DLabel", self.customPanel)
+    fontNameLabel:SetPos(10, yOffset)
+    fontNameLabel:SetSize(280, 20)
+    fontNameLabel:SetText("Font:")
+    fontNameLabel:SetTextColor(Color(255, 255, 255))
+    yOffset = yOffset + 20
+    
+    local fontEntry = vgui.Create("DTextEntry", self.customPanel)
+    fontEntry:SetPos(10, yOffset)
+    fontEntry:SetSize(280, 25)
+    fontEntry:SetText(MCRB.Font:GetString())
+    fontEntry.OnChange = function(self)
+        MCRB.Font:SetString(self:GetValue())
     end
 end
 
@@ -282,7 +409,7 @@ function MCRB.RadialEditor:DrawRadialMenu(w, h)
     local centerX = w / 2
     local centerY = h / 2
     
-    local activemenu = MCRB.Radials[self.editingMenu]
+    local activemenu = self.editingRadials[self.editingMenu]
     local segments = 6
     local arc = 360 / segments
     
