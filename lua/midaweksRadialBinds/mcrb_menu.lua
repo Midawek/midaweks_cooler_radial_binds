@@ -93,7 +93,16 @@ end
 
 function MCRB.DataManager:Save()
     for i = 1, 3 do
-        local serial = util.TableToJSON(MCRB.Radials[i])
+        -- Filter out empty slots before saving
+        local filteredMenu = {}
+        for _, bind in pairs(MCRB.Radials[i]) do
+            -- Only save if it has a command or isn't named "Empty Slot"
+            if bind.Command and bind.Command ~= "" and bind.PrintName ~= "Empty Slot" then
+                table.insert(filteredMenu, bind)
+            end
+        end
+        
+        local serial = util.TableToJSON(filteredMenu)
         file.Write(self.newFiles[i], serial)
     end
 end
@@ -101,10 +110,16 @@ end
 -- In-Game Radial Editor
 MCRB.RadialEditor = MCRB.RadialEditor or {}
 
-function MCRB.RadialEditor:EnsureAllSlots(menuIndex)
-    local menu = MCRB.Radials[menuIndex]
+function MCRB.RadialEditor:GetEditableMenu(menuIndex)
+    -- Create a copy of the menu with all 6 slots for editing
+    local menu = {}
     
-    -- Ensure we have exactly 6 slots
+    -- Copy existing binds
+    for _, bind in pairs(MCRB.Radials[menuIndex]) do
+        table.insert(menu, table.Copy(bind))
+    end
+    
+    -- Fill remaining slots up to 6
     while #menu < 6 do
         table.insert(menu, {
             PrintName = "Empty Slot",
@@ -114,6 +129,8 @@ function MCRB.RadialEditor:EnsureAllSlots(menuIndex)
             BurstLength = 0.1
         })
     end
+    
+    return menu
 end
 
 function MCRB.RadialEditor:Open()
@@ -121,9 +138,10 @@ function MCRB.RadialEditor:Open()
         self.frame:Remove()
     end
 
-    -- Ensure all menus have 6 slots
+    -- Create temporary editing copies of all menus
+    self.editingRadials = {}
     for i = 1, 3 do
-        self:EnsureAllSlots(i)
+        self.editingRadials[i] = self:GetEditableMenu(i)
     end
 
     self.editingMenu = 1
@@ -206,7 +224,6 @@ function MCRB.RadialEditor:Open()
                 self.editingMenu = 3
             end
         end
-        self:EnsureAllSlots(self.editingMenu)
         self.selectedSegment = nil
         self:BuildEditPanel()
     end
@@ -352,7 +369,7 @@ function MCRB.RadialEditor:BuildEditPanel()
         title:SetText("Edit Segment " .. self.selectedSegment)
         yOffset = yOffset + 40
         
-        local bind = MCRB.Radials[self.editingMenu][self.selectedSegment]
+        local bind = self.editingRadials[self.editingMenu][self.selectedSegment]
         if not bind then return end
         
         -- Bind Name
@@ -461,6 +478,17 @@ end
 
 function MCRB.RadialEditor:Close()
     if self.frame and IsValid(self.frame) then
+        -- Apply changes from editing copy to actual radials, filtering out empty slots
+        for i = 1, 3 do
+            MCRB.Radials[i] = {}
+            for _, bind in pairs(self.editingRadials[i]) do
+                -- Only save non-empty slots
+                if bind.Command and bind.Command ~= "" and bind.PrintName ~= "Empty Slot" then
+                    table.insert(MCRB.Radials[i], bind)
+                end
+            end
+        end
+        
         self.frame:Close()
         MCRB.DataManager:Save()
     end
