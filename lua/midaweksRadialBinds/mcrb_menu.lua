@@ -1,4 +1,4 @@
--- MCRB Menu System - Modular Rewrite
+-- MCRB Menu System - In-Game Radial Editor
 if not CLIENT then return end
 
 MCRB = MCRB or {}
@@ -98,335 +98,376 @@ function MCRB.DataManager:Save()
     end
 end
 
-MCRB.HelpContent = MCRB.HelpContent or {}
+-- In-Game Radial Editor
+MCRB.RadialEditor = MCRB.RadialEditor or {}
 
-MCRB.HelpContent.entries = {
-    ["QUICKSTART"] = [[
-Quickstart:
-HANDY THREE STEP GUIDE FOR IDIOTS
-
-1. Do the following commands:
-    bind n +arc_radial_menu
-    bind m +arc_radial_bind
-
-    (n and m can be substituted for any key you like, such as "bind j +arc_radial_menu")
-
-2. Click "Create New" under Menu 1 on this screen. Fill in the options. OMIT + AND - FROM THE COMMAND!
-
-3. Hold N and use your mouse to select the bind you just created. Press M to execute it.
-    ]],
-
-    ["Using Binds"] = [[
-Using Binds:
-This is an explanation of how to use the binds you've created.
-
-Bind +arc_radial_menu, +arc_radial_menu_2, and +arc_radial_menu_3 to access your binds.
-These correspond to your three menus.
-
-Hold the key you bound to select a bind.
-
-Bind +arc_radial_bind to execute the bind you've selected. The way it will be executed depends on the bind type that has been assigned to it.
-    ]],
-
-    ["Bind Types"] = [[
-Bind Types:
-This is an explanation of the ways you can set your binds to work.
-Bind type can be selected with the "Bind Type" option when customizing a bind.
-
-Command: Pressing the bind key will trigger the command.
-Bind: Pressing the bind key will trigger +command. Releasing will trigger -command.
-Toggle: Pressing the bind key will alternate between triggering +command and -command.
-Instant: Selecting the bind in the radial menu will instantly activate the command.
-Falling Edge: Releasing the bind key will trigger the command.
-Burst: The bind will immediately activate +command, then turn it off with -command after the designated time.
-Dual Edge: Both pressing and releasing the bind key will trigger the command.]],
-
-    ["Tips and Tricks"] = [[
-Tips and Tricks:
-This guide will help you to use your radial binds to their full potential.
-
-    - Get creative! Almost any console commands work!
-    - You can give commands arguments, like "say Sometimes I dream about cheese".
-    - This mod works with ANY other mod! The possibilities are endless.
-    - You can use Radial Binds to trigger alias macros.
-    - Need more space? Bind the commands +arc_radial_menu_2 and +arc_radial_menu_3 to access Menu 2 and 3.
-    - Binds are saved to your /data file. You can share your bind settings with other people by giving them the file named "arcticradialbinds.json".
-    - Saving occurs when you close your customization menu.
-    - You can share your menus with friends! Look for "arcticradialbinds" in your /data folder. There is one for each of your three menus.
-    ]]
-}
-
-MCRB.UIComponents = MCRB.UIComponents or {}
-
-function MCRB.UIComponents:CreateLabel(parent, text, dock)
-    dock = dock or TOP
-    local label = vgui.Create("DLabel", parent)
-    label:Dock(dock)
-    label:DockMargin(2, 2, 2, 2)
-    label:SetText(text)
-    label:SetTextColor(Color(0, 0, 0))
-    return label
-end
-
-function MCRB.UIComponents:CreateTextEntry(parent, defaultText, onChange, dock)
-    dock = dock or TOP
-    local entry = vgui.Create("DTextEntry", parent)
-    entry:Dock(dock)
-    entry:DockMargin(2, 2, 2, 2)
-    entry:SetText(defaultText or "")
-
-    if onChange then
-        entry.OnChange = function(self)
-            onChange(self:GetValue())
-        end
-    end
-
-    return entry
-end
-
-function MCRB.UIComponents:CreateComboBox(parent, value, choices, onSelect, dock)
-    dock = dock or TOP
-    local combo = vgui.Create("DComboBox", parent)
-    combo:Dock(dock)
-    combo:DockMargin(2, 2, 2, 2)
-    combo:SetValue(value)
-
-    for _, choice in pairs(choices) do
-        combo:AddChoice(choice, choice)
-    end
-
-    if onSelect then
-        combo.OnSelect = function(self, index, value, data)
-            onSelect(value, data)
-        end
-    end
-
-    return combo
-end
-
-function MCRB.UIComponents:CreateButton(parent, text, onClick, dock)
-    dock = dock or TOP
-    local button = vgui.Create("DButton", parent)
-    button:Dock(dock)
-    button:DockMargin(2, 2, 2, 2)
-    button:SetText(text)
-    button:SetTextColor(Color(0, 0, 0))
-
-    if onClick then
-        button.DoClick = onClick
-    end
-
-    return button
-end
-
-function MCRB.UIComponents:CreateNumSlider(parent, label, min, max, decimals, defaultValue, dock)
-    dock = dock or TOP
-    local slider = vgui.Create("DNumSlider", parent)
-    slider:Dock(dock)
-    slider:DockMargin(2, 2, 2, 2)
-    slider:SetText(label)
-    slider:SetMin(min)
-    slider:SetMax(max)
-    slider:SetDecimals(decimals)
-    slider:SetDefaultValue(defaultValue)
-    return slider
-end
-
-MCRB.BindEditor = MCRB.BindEditor or {}
-
-function MCRB.BindEditor:Initialize(editPanel)
-    self.editPanel = editPanel
-end
-
-function MCRB.BindEditor:Clear()
-    if self.editPanel and IsValid(self.editPanel) then
-        self.editPanel:Clear()
+function MCRB.RadialEditor:EnsureAllSlots(menuIndex)
+    local menu = MCRB.Radials[menuIndex]
+    
+    -- Ensure we have exactly 6 slots
+    while #menu < 6 do
+        table.insert(menu, {
+            PrintName = "Empty Slot",
+            BindType = MCRB.Binds[1],
+            Command = "",
+            SegmentFade = 0,
+            BurstLength = 0.1
+        })
     end
 end
 
-function MCRB.BindEditor:EditBind(menuIndex, bindIndex)
-    self:Clear()
-
-    local bindData = MCRB.Radials[menuIndex][bindIndex]
-    if not bindData then return end
-
-    MCRB.UIComponents:CreateLabel(self.editPanel, "Bind Name:")
-    MCRB.UIComponents:CreateTextEntry(self.editPanel, bindData.PrintName or "Unnamed", function(value)
-        bindData.PrintName = value
-    end)
-
-    MCRB.UIComponents:CreateLabel(self.editPanel, "Bind Type:")
-    MCRB.UIComponents:CreateComboBox(
-        self.editPanel,
-        bindData.BindType or MCRB.Binds[1],
-        MCRB.Binds,
-        function(value, data)
-            bindData.BindType = data
-            self:EditBind(menuIndex, bindIndex)
-        end
-    )
-
-    MCRB.UIComponents:CreateLabel(self.editPanel, "Command (Omit + or -):")
-    MCRB.UIComponents:CreateTextEntry(self.editPanel, bindData.Command or "", function(value)
-        bindData.Command = value
-    end)
-
-    if bindData.BindType == "Burst" then
-        MCRB.UIComponents:CreateLabel(self.editPanel, "Burst Length (Seconds):")
-        local slider = MCRB.UIComponents:CreateNumSlider(
-            self.editPanel,
-            "",
-            0.1,
-            600,
-            1,
-            bindData.BurstLength or 0.1
-        )
-        slider.OnValueChanged = function(self, value)
-            bindData.BurstLength = value
-        end
-    end
-
-    MCRB.UIComponents:CreateButton(self.editPanel, "Remove Bind", function()
-        table.remove(MCRB.Radials[menuIndex], bindIndex)
-        self:Clear()
-        if MCRB.MenuSystem then
-            MCRB.MenuSystem:RebuildBindList()
-        end
-    end)
-end
-
-function MCRB.BindEditor:ShowHelp(helpKey)
-    self:Clear()
-
-    local text = MCRB.HelpContent.entries[helpKey]
-    if not text then return end
-
-    local display = vgui.Create("DLabel", self.editPanel)
-    display:Dock(FILL)
-    display:SetTextColor(Color(0, 0, 0))
-    display:SetText("")
-
-    display.Paint = function(self, w, h)
-        local tline = ""
-        local x = 0
-        local y = 0
-        surface.SetFont("DermaDefault")
-        surface.SetTextColor(0, 0, 0)
-
-        local newlined = string.Split(text, "\n")
-
-        for _, line in pairs(newlined) do
-            local words = string.Split(line, " ")
-
-            for _, word in pairs(words) do
-                local tx = surface.GetTextSize(word)
-
-                if x + tx >= w then
-                    surface.SetTextPos(0, y)
-                    surface.DrawText(tline)
-                    local _, ty = surface.GetTextSize(tline)
-                    y = y + ty
-                    tline = ""
-                    x = 0
-                end
-
-                tline = tline .. word .. " "
-                x = x + surface.GetTextSize(word .. " ")
-            end
-
-            surface.SetTextPos(0, y)
-            surface.DrawText(tline)
-            local _, ty = surface.GetTextSize(tline)
-            y = y + ty
-            tline = ""
-            x = 0
-        end
-    end
-end
-
-MCRB.MenuSystem = MCRB.MenuSystem or {}
-
-function MCRB.MenuSystem:Open()
+function MCRB.RadialEditor:Open()
     if self.frame and IsValid(self.frame) then
         self.frame:Remove()
     end
 
+    -- Ensure all menus have 6 slots
+    for i = 1, 3 do
+        self:EnsureAllSlots(i)
+    end
+
+    self.editingMenu = 1
+    self.selectedSegment = nil
+    self.mouseX = 0
+    self.mouseY = 0
+
+    -- Create fullscreen transparent frame
     self.frame = vgui.Create("DFrame")
-    self.frame:SetSize(600, 350)
-    self.frame:Center()
-    self.frame:SetTitle("Arctic's Radial Binds")
+    self.frame:SetSize(ScrW(), ScrH())
+    self.frame:SetPos(0, 0)
+    self.frame:SetTitle("")
+    self.frame:SetDraggable(false)
+    self.frame:ShowCloseButton(false)
     self.frame:MakePopup()
+    self.frame.Paint = function() end
 
-    self.frame.OnRemove = function()
-        MCRB.DataManager:Save()
+    -- Main radial display panel
+    self.radialPanel = vgui.Create("DPanel", self.frame)
+    self.radialPanel:SetSize(ScrW(), ScrH())
+    self.radialPanel:SetPos(0, 0)
+    self.radialPanel.Paint = function(pnl, w, h)
+        self:DrawRadialMenu(w, h)
     end
 
-    self:BuildLayout()
-end
-
-function MCRB.MenuSystem:BuildLayout()
-    self.leftbar = vgui.Create("DCategoryList", self.frame)
-    self.leftbar:SetSize(150, 350)
-    self.leftbar:Dock(LEFT)
-    self.leftbar:DockPadding(2, 2, 2, 2)
-
+    -- Edit panel (right side)
     self.editPanel = vgui.Create("DPanel", self.frame)
-    self.editPanel:SetSize(440, 350)
-    self.editPanel:Dock(RIGHT)
-    self.editPanel:DockPadding(2, 2, 2, 2)
-
-    MCRB.BindEditor:Initialize(self.editPanel)
-    self:RebuildBindList()
-end
-
-function MCRB.MenuSystem:RebuildBindList()
-    if not IsValid(self.leftbar) then return end
-
-    self.leftbar:Clear()
-
-    local helpCat = self.leftbar:Add("Help")
-    for name, _ in pairs(MCRB.HelpContent.entries) do
-        MCRB.UIComponents:CreateButton(helpCat, name, function()
-            MCRB.BindEditor:ShowHelp(name)
-        end)
+    self.editPanel:SetSize(300, 400)
+    self.editPanel:SetPos(ScrW() - 320, 20)
+    self.editPanel.Paint = function(pnl, w, h)
+        draw.RoundedBox(8, 0, 0, w, h, Color(30, 30, 30, 240))
     end
 
-    for menuIndex = 1, 3 do
-        local cat = self.leftbar:Add("Menu " .. menuIndex)
-        local bindMenu = MCRB.Radials[menuIndex]
+    -- Instructions panel (top)
+    self.instructPanel = vgui.Create("DPanel", self.frame)
+    self.instructPanel:SetSize(600, 120)
+    self.instructPanel:SetPos(20, 20)
+    self.instructPanel.Paint = function(pnl, w, h)
+        draw.RoundedBox(8, 0, 0, w, h, Color(30, 30, 30, 240))
+        draw.SimpleText("Click on a segment to edit it", "DermaLarge", 10, 10, Color(255, 255, 255))
+        draw.SimpleText("Scroll mouse wheel to switch menus (Current: Menu " .. self.editingMenu .. ")", "DermaDefault", 10, 40, Color(200, 200, 200))
+    end
+    
+    -- Close button
+    local closeBtn = vgui.Create("DButton", self.instructPanel)
+    closeBtn:SetPos(10, 65)
+    closeBtn:SetSize(200, 40)
+    closeBtn:SetText("Close and Save")
+    closeBtn:SetFont("DermaLarge")
+    closeBtn.DoClick = function()
+        self:Close()
+    end
 
-        for bindIndex, bind in pairs(bindMenu) do
-            MCRB.UIComponents:CreateButton(cat, bind.PrintName or "Unnamed", function()
-                MCRB.BindEditor:EditBind(menuIndex, bindIndex)
-            end)
+    self:BuildEditPanel()
+
+    -- Handle mouse input
+    self.radialPanel.OnMousePressed = function(pnl, keyCode)
+        if keyCode == MOUSE_LEFT then
+            self:HandleSegmentClick()
         end
-
-        MCRB.UIComponents:CreateButton(cat, "Create New", function()
-            local newBind = {
-                PrintName = "New Bind",
-                BindType = MCRB.Binds[1],
-                Command = "",
-                SegmentFade = 0,
-                BurstLength = 0.1
-            }
-
-            table.insert(MCRB.Radials[menuIndex], newBind)
-            self:RebuildBindList()
-            MCRB.BindEditor:EditBind(menuIndex, #MCRB.Radials[menuIndex])
-        end)
     end
 
-    local utilityCat = self.leftbar:Add("Utility")
+    -- Track mouse movement
+    self.frame.Think = function()
+        local x, y = input.GetCursorPos()
+        self.mouseX = x
+        self.mouseY = y
+    end
+
+    -- Handle mouse wheel for menu switching
+    self.frame.OnMouseWheeled = function(pnl, delta)
+        if delta > 0 then
+            self.editingMenu = self.editingMenu + 1
+            if self.editingMenu > 3 then
+                self.editingMenu = 1
+            end
+        else
+            self.editingMenu = self.editingMenu - 1
+            if self.editingMenu < 1 then
+                self.editingMenu = 3
+            end
+        end
+        self:EnsureAllSlots(self.editingMenu)
+        self.selectedSegment = nil
+        self:BuildEditPanel()
+    end
 end
 
-function MCRB.MenuSystem:Close()
+function MCRB.RadialEditor:GetSegmentFromMouse(centerX, centerY)
+    local dx = self.mouseX - centerX
+    local dy = self.mouseY - centerY
+    
+    local dist = math.sqrt(dx * dx + dy * dy)
+    local minRad = ScreenScale(40)
+    local maxRad = ScreenScale(120)
+    
+    if dist < minRad or dist > maxRad then
+        return nil
+    end
+    
+    local angle = math.deg(math.atan2(dy, dx))
+    angle = (angle + 360) % 360
+    
+    local segments = 6
+    local arc = 360 / segments
+    local startAngle = -90 + (arc / 2)
+    
+    for i = 1, segments do
+        local segmentAngle = (startAngle + (i - 1) * arc + 360) % 360
+        local angleDiff = math.abs(((angle - segmentAngle + 180 + 360) % 360) - 180)
+        
+        if angleDiff <= arc / 2 then
+            return i
+        end
+    end
+    
+    return nil
+end
+
+function MCRB.RadialEditor:HandleSegmentClick()
+    local centerX = ScrW() / 2
+    local centerY = ScrH() / 2
+    
+    local segment = self:GetSegmentFromMouse(centerX, centerY)
+    
+    if segment then
+        self.selectedSegment = segment
+        self:BuildEditPanel()
+    end
+end
+
+local function RadiusSpoke(x, y, angle, rad)
+    x = x + (math.cos(angle) * rad)
+    y = y + (math.sin(angle) * rad)
+    return x, y
+end
+
+function MCRB.RadialEditor:DrawRadialMenu(w, h)
+    local centerX = w / 2
+    local centerY = h / 2
+    
+    local activemenu = MCRB.Radials[self.editingMenu]
+    local segments = 6
+    local arc = 360 / segments
+    
+    local ss = ScreenScale(1)
+    local rad = ss * 100
+    
+    local hoveredSegment = self:GetSegmentFromMouse(centerX, centerY)
+    
+    local col_base = MCRB:HexToColor(MCRB.Colour:GetString())
+    local col_selected = MCRB:HexToColor(MCRB.SelectedColour:GetString())
+    local col_fg = MCRB:HexToColor(MCRB.FontColour:GetString())
+    local col_fg_h = MCRB:HexToColor(MCRB.FontSelectedColour:GetString())
+    
+    -- Draw segments
+    for i = 1, segments do
+        local angle = (i * arc) - 90
+        local isHovered = (hoveredSegment == i)
+        local isSelected = (self.selectedSegment == i)
+        
+        local bind = activemenu[i]
+        if not bind then continue end
+        
+        local size = rad * (isHovered and 1.1 or 1.0)
+        local inf_x, inf_y = RadiusSpoke(centerX, centerY, math.rad(angle), size)
+        
+        surface.SetFont("mcrbRadialBinds16")
+        local inf_w, inf_h = surface.GetTextSize(bind.PrintName)
+        local tb_w = inf_w + (ss * 4)
+        
+        -- Draw segment background
+        if isSelected then
+            -- Draw selection indicator circle
+            local circleSize = ss * 8
+            surface.SetDrawColor(col_selected.r, col_selected.g, col_selected.b, 255)
+            surface.SetMaterial(MCRB.mat_ring)
+            surface.DrawTexturedRect(inf_x - (circleSize / 2), inf_y - (circleSize / 2), circleSize, circleSize)
+        end
+        
+        if isHovered then
+            surface.SetDrawColor(col_selected.r, col_selected.g, col_selected.b, 200)
+        else
+            surface.SetDrawColor(col_base.r, col_base.g, col_base.b, 200)
+        end
+        surface.DrawRect(inf_x - (tb_w / 2), inf_y - (ss * 0.5), tb_w, inf_h + (ss * 1))
+        
+        -- Draw text shadow
+        surface.SetTextColor(0, 0, 0, 255)
+        surface.SetFont("mcrbRadialBinds16Shadow")
+        surface.SetTextPos(inf_x - (inf_w / 2), inf_y)
+        surface.DrawText(bind.PrintName)
+        
+        -- Draw text
+        if isHovered or isSelected then
+            surface.SetTextColor(col_fg_h)
+        else
+            surface.SetTextColor(col_fg)
+        end
+        surface.SetFont("mcrbRadialBinds16")
+        surface.SetTextPos(inf_x - (inf_w / 2), inf_y)
+        surface.DrawText(bind.PrintName)
+    end
+    
+    -- Draw center circle
+    local centerSize = ScreenScale(80)
+    surface.SetDrawColor(50, 50, 50, 200)
+    surface.SetMaterial(MCRB.mat_ring)
+    surface.DrawTexturedRect(centerX - (centerSize / 2), centerY - (centerSize / 2), centerSize, centerSize)
+end
+
+function MCRB.RadialEditor:BuildEditPanel()
+    if not IsValid(self.editPanel) then return end
+    
+    self.editPanel:Clear()
+    
+    local yOffset = 10
+    
+    local title = vgui.Create("DLabel", self.editPanel)
+    title:SetPos(10, yOffset)
+    title:SetSize(280, 30)
+    title:SetFont("DermaLarge")
+    title:SetTextColor(Color(255, 255, 255))
+    
+    if self.selectedSegment then
+        title:SetText("Edit Segment " .. self.selectedSegment)
+        yOffset = yOffset + 40
+        
+        local bind = MCRB.Radials[self.editingMenu][self.selectedSegment]
+        if not bind then return end
+        
+        -- Bind Name
+        local nameLabel = vgui.Create("DLabel", self.editPanel)
+        nameLabel:SetPos(10, yOffset)
+        nameLabel:SetSize(280, 20)
+        nameLabel:SetText("Bind Name:")
+        nameLabel:SetTextColor(Color(255, 255, 255))
+        yOffset = yOffset + 20
+        
+        local nameEntry = vgui.Create("DTextEntry", self.editPanel)
+        nameEntry:SetPos(10, yOffset)
+        nameEntry:SetSize(280, 25)
+        nameEntry:SetText(bind.PrintName or "")
+        nameEntry.OnChange = function(self)
+            bind.PrintName = self:GetValue()
+        end
+        yOffset = yOffset + 30
+        
+        -- Bind Type
+        local typeLabel = vgui.Create("DLabel", self.editPanel)
+        typeLabel:SetPos(10, yOffset)
+        typeLabel:SetSize(280, 20)
+        typeLabel:SetText("Bind Type:")
+        typeLabel:SetTextColor(Color(255, 255, 255))
+        yOffset = yOffset + 20
+        
+        local typeCombo = vgui.Create("DComboBox", self.editPanel)
+        typeCombo:SetPos(10, yOffset)
+        typeCombo:SetSize(280, 25)
+        typeCombo:SetValue(bind.BindType or MCRB.Binds[1])
+        for _, bindType in pairs(MCRB.Binds) do
+            typeCombo:AddChoice(bindType)
+        end
+        typeCombo.OnSelect = function(self, index, value)
+            bind.BindType = value
+            self.editPanel:Clear()
+            MCRB.RadialEditor:BuildEditPanel()
+        end
+        yOffset = yOffset + 30
+        
+        -- Command
+        local cmdLabel = vgui.Create("DLabel", self.editPanel)
+        cmdLabel:SetPos(10, yOffset)
+        cmdLabel:SetSize(280, 20)
+        cmdLabel:SetText("Command (Omit + or -):")
+        cmdLabel:SetTextColor(Color(255, 255, 255))
+        yOffset = yOffset + 20
+        
+        local cmdEntry = vgui.Create("DTextEntry", self.editPanel)
+        cmdEntry:SetPos(10, yOffset)
+        cmdEntry:SetSize(280, 25)
+        cmdEntry:SetText(bind.Command or "")
+        cmdEntry.OnChange = function(self)
+            bind.Command = self:GetValue()
+        end
+        yOffset = yOffset + 30
+        
+        -- Burst Length (if applicable)
+        if bind.BindType == "Burst" then
+            local burstLabel = vgui.Create("DLabel", self.editPanel)
+            burstLabel:SetPos(10, yOffset)
+            burstLabel:SetSize(280, 20)
+            burstLabel:SetText("Burst Length (Seconds):")
+            burstLabel:SetTextColor(Color(255, 255, 255))
+            yOffset = yOffset + 20
+            
+            local burstSlider = vgui.Create("DNumSlider", self.editPanel)
+            burstSlider:SetPos(10, yOffset)
+            burstSlider:SetSize(280, 25)
+            burstSlider:SetMin(0.1)
+            burstSlider:SetMax(10)
+            burstSlider:SetDecimals(1)
+            burstSlider:SetValue(bind.BurstLength or 0.1)
+            burstSlider.OnValueChanged = function(self, value)
+                bind.BurstLength = value
+            end
+            yOffset = yOffset + 30
+        end
+        
+        -- Clear Slot button
+        local clearBtn = vgui.Create("DButton", self.editPanel)
+        clearBtn:SetPos(10, yOffset)
+        clearBtn:SetSize(280, 30)
+        clearBtn:SetText("Clear Slot")
+        clearBtn.DoClick = function()
+            bind.PrintName = "Empty Slot"
+            bind.Command = ""
+            bind.BindType = MCRB.Binds[1]
+            self:BuildEditPanel()
+        end
+        
+    else
+        title:SetText("Select a Segment")
+        yOffset = yOffset + 40
+        
+        local infoLabel = vgui.Create("DLabel", self.editPanel)
+        infoLabel:SetPos(10, yOffset)
+        infoLabel:SetSize(280, 100)
+        infoLabel:SetText("Click on any segment\nin the radial menu\nto edit it.")
+        infoLabel:SetTextColor(Color(200, 200, 200))
+        infoLabel:SetWrap(true)
+        infoLabel:SetAutoStretchVertical(true)
+    end
+end
+
+function MCRB.RadialEditor:Close()
     if self.frame and IsValid(self.frame) then
         self.frame:Close()
+        MCRB.DataManager:Save()
     end
 end
 
 function MCRB:OpenMenu()
-    MCRB.MenuSystem:Open()
+    MCRB.RadialEditor:Open()
 end
 
 function MCRB:Save()
