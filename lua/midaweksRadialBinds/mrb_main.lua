@@ -15,33 +15,40 @@ MCRB.Binds = {
     ]]
 }
 
-MCRB.Radials = {
-    {
-        {
-            PrintName = "Stims",
-            BindType = MCRB.Binds[2],
-            Command = "arc_vm_medshot",
-            SegmentFade = 0,
-        },
-        {
-            PrintName = "Night Vision",
-            BindType = MCRB.Binds[1],
-            Command = "arc_vm_nvg",
-            SegmentFade = 0,
-        },
-        {
-            PrintName = "Armor",
-            BindType = MCRB.Binds[2],
-            Command = "armorplate",
-            SegmentFade = 0,
-        }
-    },
-    {},
-    {}
-}
+MCRB.Actions = { "Command", "Key" }
+
+MCRB.MinSlots = 2
+MCRB.MaxSlots = 12
+MCRB.DefaultSlots = 6
+
+function MCRB:NewWheel(name)
+    local slots = {}
+    for i = 1, MCRB.MaxSlots do
+        slots[i] = false
+    end
+
+    return {
+        Name = name,
+        SlotCount = MCRB.DefaultSlots,
+        Slots = slots
+    }
+end
+
+function MCRB:DefaultWheels()
+    return {
+        MCRB:NewWheel("Wheel1"),
+        MCRB:NewWheel("Wheel2"),
+        MCRB:NewWheel("Wheel3")
+    }
+end
+
+MCRB.Wheels = MCRB.Wheels or MCRB:DefaultWheels()
+MCRB.LastWheel = MCRB.LastWheel or "Wheel1"
 
 MCRB.SelectedMenu = 1
-MCRB.Selection = 0
+MCRB.Hovered = nil
+MCRB.SelectedBind = nil
+MCRB.HeldBind = nil
 
 MCRB.Open = false
 MCRB.Fade = 0
@@ -52,7 +59,7 @@ MCRB.MouseRad = 0
 
 MCRB.Colour = CreateConVar("mcrb_colour", "000000", 128, "The colour of the radial binds")
 MCRB.SelectedColour = CreateConVar("mcrb_selected_colour", "FFFFFF", 128, "The colour of radial bind when selected")
-MCRB.FontColour = CreateConVar("mcrb_font_colour", "FFFFF", 128, "The colour of the radial binds")
+MCRB.FontColour = CreateConVar("mcrb_font_colour", "FFFFFF", 128, "The colour of the radial binds")
 MCRB.FontSelectedColour = CreateConVar("mcrb_font_selected_colour", "2F2F2F", 128, "The colour of the radial binds")
 MCRB.Font = CreateConVar("mcrb_font", "Bahnschrift", 128, "The font used in radial binds")
 
@@ -123,10 +130,122 @@ function MCRB:HexToColor(hex)
     return Color(255, 255, 255, 255)
 end
 
-hook.Add("HUDPaint", "MCRB_HUD", function()
-    local activemenu = MCRB.Radials[MCRB.SelectedMenu]
+function MCRB:IsEmptySlot(bind)
+    if ! bind then return true end
 
-    if ! activemenu then return end
+    if bind.Action == "Key" then
+        return ! bind.Key or bind.Key <= BUTTON_CODE_NONE
+    end
+
+    return ! bind.Command or string.Trim(bind.Command) == ""
+end
+
+function MCRB:NormaliseName(name)
+    return string.lower(string.Trim(string.gsub(name, "%s+", " ")))
+end
+
+function MCRB:FindWheel(name)
+    local wanted = MCRB:NormaliseName(name)
+
+    for i, wheel in ipairs(MCRB.Wheels) do
+        if MCRB:NormaliseName(wheel.Name) == wanted then
+            return i
+        end
+    end
+end
+
+function MCRB:GetLastWheel()
+    return MCRB:FindWheel(MCRB.LastWheel) or 1
+end
+
+function MCRB:FindWheelFromArgs(args)
+    if #args == 0 then
+        return MCRB:GetLastWheel()
+    end
+
+    local index = MCRB:FindWheel(table.concat(args, " "))
+    if index then return index end
+
+    -- keys bound to +commands get their key code appended as the last argument
+    if tonumber(args[#args]) then
+        if #args == 1 then
+            return MCRB:GetLastWheel()
+        end
+
+        return MCRB:FindWheel(table.concat(args, " ", 1, #args - 1))
+    end
+end
+
+function MCRB:SetWheel(index)
+    local wheel = MCRB.Wheels[index]
+    if ! wheel then return end
+
+    MCRB.SelectedMenu = index
+    MCRB:UpdateHovered()
+
+    if MCRB.LastWheel != wheel.Name then
+        MCRB.LastWheel = wheel.Name
+        MCRB:Save()
+    end
+end
+
+function MCRB:OpenWheel(index)
+    if ! MCRB.Wheels[index] then return end
+
+    MCRB:SetWheel(index)
+    MCRB.Open = true
+end
+
+function MCRB:CycleWheel(step)
+    if ! MCRB.Open then return end
+
+    local count = #MCRB.Wheels
+    if count == 0 then return end
+
+    local index = MCRB.SelectedMenu + step
+    if index > count then
+        index = 1
+    elseif index < 1 then
+        index = count
+    end
+
+    MCRB:SetWheel(index)
+end
+
+function MCRB:GetSlotAngle(i, count)
+    return (i * (360 / count)) - 90
+end
+
+function MCRB:UpdateHovered()
+    local wheel = MCRB.Wheels[MCRB.SelectedMenu]
+
+    MCRB.Hovered = nil
+
+    if ! wheel or MCRB.MouseRad == 0 then return end
+
+    local count = wheel.SlotCount
+    local arc = 360 / count
+
+    for i = 1, count do
+        local d = (MCRB.MouseAng - MCRB:GetSlotAngle(i, count) + 180 + 360) % 360 - 180
+
+        if math.abs(d) <= arc / 2 then
+            local bind = wheel.Slots[i]
+
+            if ! MCRB:IsEmptySlot(bind) then
+                MCRB.Hovered = bind
+                MCRB.SelectedBind = bind
+            end
+
+            return
+        end
+    end
+end
+
+hook.Add("HUDPaint", "MCRB_HUD", function()
+    local wheel = MCRB.Wheels[MCRB.SelectedMenu]
+
+    if ! wheel then return end
 
     if MCRB.Open then
         MCRB.Fade = math.Approach(MCRB.Fade, 1, FrameTime() / MCRB.fadetime)
@@ -146,74 +265,76 @@ hook.Add("HUDPaint", "MCRB_HUD", function()
     local col_fg = MCRB:HexToColor(MCRB.FontColour:GetString())
     local col_fg_h = MCRB:HexToColor(MCRB.FontSelectedColour:GetString())
 
-    local segments = table.Count(activemenu)
+    local segments = wheel.SlotCount
 
     local x = ScrW() / 2
     local y = ScrH() / 2
 
     local rad = ss * 100
 
-    if segments > 0 then
-        -- draw each segment
-        local arc = 360 / segments
+    for i = 1, segments do
+        local bind = wheel.Slots[i]
 
-        for i = 1, segments do
-            local angle = (i * arc) - 90
+        if MCRB:IsEmptySlot(bind) then continue end
 
-            local d = (MCRB.MouseAng - angle + 180 + 360) % 360 - 180
-            d = math.abs(d)
+        local angle = MCRB:GetSlotAngle(i, segments)
 
-            local selected = d <= arc / 2
+        local selected = MCRB.Hovered == bind
 
-            if MCRB.MouseRad == 0 then
-                selected = false
-            end
+        bind.SegmentFade = bind.SegmentFade or 0
 
-            if ! activemenu[i] then continue end
+        local size = rad * (1 + (bind.SegmentFade * 0.1))
 
-            activemenu[i].SegmentFade = activemenu[i].SegmentFade or 0
+        local inf_x, inf_y = RadiusSpoke(x, y, math.rad(angle), size)
 
-            local size = rad * (1 + (activemenu[i].SegmentFade * 0.1))
-
-            local inf_x, inf_y = RadiusSpoke(x, y, math.rad(angle), size)
-
-            if selected then
-                MCRB.Selection = i
-                activemenu[i].SegmentFade = math.Approach(activemenu[i].SegmentFade, 1,
-                    FrameTime() / MCRB.segmentfadetime)
-            else
-                activemenu[i].SegmentFade = math.Approach(activemenu[i].SegmentFade, 0,
-                    FrameTime() / MCRB.segmentfadetime)
-            end
-
-            surface.SetFont("mcrbRadialBinds16")
-            local inf_w, inf_h = surface.GetTextSize(activemenu[i].PrintName)
-
-            local tb_w = inf_w + (ss * 4)
-
-
-            if selected then
-                surface.SetDrawColor(col_selected.r, col_selected.g, col_selected.b, a * 0.5)
-            else
-                surface.SetDrawColor(col_base.r, col_base.g, col_base.b, a * 0.8)
-            end
-            surface.DrawRect(inf_x - (tb_w / 2), inf_y - (ss * 0.5), tb_w, inf_h + (ss * 1))
-
-            surface.SetTextColor(0, 0, 0, a)
-            surface.SetFont("mcrbRadialBinds16Shadow")
-            surface.SetTextPos(inf_x - (inf_w / 2), inf_y)
-            surface.DrawText(activemenu[i].PrintName)
-
-            if selected then
-                surface.SetTextColor(col_fg_h)
-            else
-                surface.SetTextColor(col_fg)
-            end
-            surface.SetFont("mcrbRadialBinds16")
-            surface.SetTextPos(inf_x - (inf_w / 2), inf_y)
-            surface.DrawText(activemenu[i].PrintName)
+        if selected then
+            bind.SegmentFade = math.Approach(bind.SegmentFade, 1,
+                FrameTime() / MCRB.segmentfadetime)
+        else
+            bind.SegmentFade = math.Approach(bind.SegmentFade, 0,
+                FrameTime() / MCRB.segmentfadetime)
         end
+
+        surface.SetFont("mcrbRadialBinds16")
+        local inf_w, inf_h = surface.GetTextSize(bind.PrintName)
+
+        local tb_w = inf_w + (ss * 4)
+
+
+        if selected then
+            surface.SetDrawColor(col_selected.r, col_selected.g, col_selected.b, a * 0.5)
+        else
+            surface.SetDrawColor(col_base.r, col_base.g, col_base.b, a * 0.8)
+        end
+        surface.DrawRect(inf_x - (tb_w / 2), inf_y - (ss * 0.5), tb_w, inf_h + (ss * 1))
+
+        surface.SetTextColor(0, 0, 0, a)
+        surface.SetFont("mcrbRadialBinds16Shadow")
+        surface.SetTextPos(inf_x - (inf_w / 2), inf_y)
+        surface.DrawText(bind.PrintName)
+
+        if selected then
+            surface.SetTextColor(col_fg_h)
+        else
+            surface.SetTextColor(col_fg)
+        end
+        surface.SetFont("mcrbRadialBinds16")
+        surface.SetTextPos(inf_x - (inf_w / 2), inf_y)
+        surface.DrawText(bind.PrintName)
     end
+
+    surface.SetFont("mcrbRadialBinds16")
+    local name_w, name_h = surface.GetTextSize(wheel.Name)
+
+    surface.SetTextColor(0, 0, 0, a)
+    surface.SetFont("mcrbRadialBinds16Shadow")
+    surface.SetTextPos(x - (name_w / 2), y - (name_h / 2))
+    surface.DrawText(wheel.Name)
+
+    surface.SetTextColor(col_fg.r, col_fg.g, col_fg.b, a)
+    surface.SetFont("mcrbRadialBinds16")
+    surface.SetTextPos(x - (name_w / 2), y - (name_h / 2))
+    surface.DrawText(wheel.Name)
 
     local pick_x, pick_y = RadiusSpoke(x, y, math.rad(MCRB.MouseAng), MCRB.MouseRad)
     local pick_s = ss * 8
@@ -221,46 +342,77 @@ hook.Add("HUDPaint", "MCRB_HUD", function()
     surface.SetDrawColor(255, 255, 255, a)
     surface.DrawTexturedRect(pick_x - (pick_s / 2), pick_y - (pick_s / 2), pick_s, pick_s)
 end)
-local function instant()
-    local activemenu = MCRB.Radials[MCRB.SelectedMenu]
-    local selection = activemenu[MCRB.Selection]
 
-    if ! selection then return end
-
-    local ply = LocalPlayer()
-
-    if selection.BindType == "Instant" then
-        ply:ConCommand(selection.Command)
+function MCRB:Tap(bind)
+    if bind.Action == "Key" then
+        MCRB:KeyTap(bind.Key)
+    else
+        LocalPlayer():ConCommand(bind.Command)
     end
 end
 
-concommand.Add("+arc_radial_menu", function(ply, cmd, args)
-    MCRB.SelectedMenu = 1
-    MCRB.Open = true
+function MCRB:Press(bind)
+    if bind.Action == "Key" then
+        MCRB:KeyDown(bind.Key)
+    else
+        LocalPlayer():ConCommand("+" .. bind.Command)
+    end
+end
+
+function MCRB:Release(bind)
+    if bind.Action == "Key" then
+        MCRB:KeyUp(bind.Key)
+    else
+        LocalPlayer():ConCommand("-" .. bind.Command)
+    end
+end
+
+local function closeWheel()
+    MCRB.Open = false
+
+    local bind = MCRB.Hovered
+    if bind and bind.BindType == "Instant" then
+        MCRB:Tap(bind)
+    end
+end
+
+concommand.Add("+mcrb_wheel", function(ply, cmd, args)
+    local index = MCRB:FindWheelFromArgs(args)
+
+    if ! index then
+        chat.AddText(Color(255, 0, 0), "[MCRB] No wheel named \"" .. table.concat(args, " ") .. "\".")
+        return
+    end
+
+    MCRB:OpenWheel(index)
 end)
 
-concommand.Add("-arc_radial_menu", function()
-    MCRB.Open = false
+concommand.Add("-mcrb_wheel", closeWheel)
+
+concommand.Add("+arc_radial_menu", function(ply, cmd, args)
+    MCRB:OpenWheel(1)
 end)
+
+concommand.Add("-arc_radial_menu", closeWheel)
 
 concommand.Add("+arc_radial_menu_2", function(ply, cmd, args)
-    MCRB.SelectedMenu = 2
-    MCRB.Open = true
+    MCRB:OpenWheel(2)
 end)
 
-concommand.Add("-arc_radial_menu_2", function()
-    MCRB.Open = false
-    instant()
-end)
+concommand.Add("-arc_radial_menu_2", closeWheel)
 
 concommand.Add("+arc_radial_menu_3", function(ply, cmd, args)
-    MCRB.SelectedMenu = 3
-    MCRB.Open = true
+    MCRB:OpenWheel(3)
 end)
 
-concommand.Add("-arc_radial_menu_3", function()
-    MCRB.Open = false
-    instant()
+concommand.Add("-arc_radial_menu_3", closeWheel)
+
+concommand.Add("mcrb_wheel_next", function()
+    MCRB:CycleWheel(1)
+end)
+
+concommand.Add("mcrb_wheel_prev", function()
+    MCRB:CycleWheel(-1)
 end)
 
 hook.Add("InputMouseApply", "MCRB_Mouse", function(cmd, x, y, ang)
@@ -286,6 +438,8 @@ hook.Add("InputMouseApply", "MCRB_Mouse", function(cmd, x, y, ang)
     MCRB.MouseRad = newrad
     MCRB.MouseAng = newang
 
+    MCRB:UpdateHovered()
+
     -- MCRB.SelectAngle = math.NormalizeAngle(MCRB.SelectAngle)
 
     return true
@@ -295,69 +449,68 @@ hook.Add("PlayerBindPress", "MCRB_Scroll", function(ply, bind, pressed)
     if ! MCRB.Open then return end
 
     if bind == "invnext" then
-        MCRB.SelectedMenu = MCRB.SelectedMenu + 1
-        if MCRB.SelectedMenu > 3 then
-            MCRB.SelectedMenu = 1
-        end
+        MCRB:CycleWheel(1)
         return true
     elseif bind == "invprev" then
-        MCRB.SelectedMenu = MCRB.SelectedMenu - 1
-        if MCRB.SelectedMenu < 1 then
-            MCRB.SelectedMenu = 3
-        end
+        MCRB:CycleWheel(-1)
         return true
     end
 end)
 -- Commands for actual binds
-concommand.Add("+arc_radial_bind", function()
-    local activemenu = MCRB.Radials[MCRB.SelectedMenu]
-    local selection = activemenu[MCRB.Selection]
+local function bindPressed()
+    local selection = MCRB.SelectedBind
 
     if ! selection then return end
 
-    local ply = LocalPlayer()
-
-    if selection.BindType == "Command" then
-        ply:ConCommand(selection.Command)
+    if selection.BindType == "Command" or selection.BindType == "Instant" then
+        MCRB:Tap(selection)
     elseif selection.BindType == "Toggle" then
         selection.BindToggle = selection.BindToggle or false
 
         if selection.BindToggle then
-            ply:ConCommand("-" .. selection.Command)
+            MCRB:Release(selection)
         else
-            ply:ConCommand("+" .. selection.Command)
+            MCRB:Press(selection)
         end
 
         selection.BindToggle = ! selection.BindToggle
     elseif selection.BindType == "Bind" then
-        ply:ConCommand("+" .. selection.Command)
+        MCRB:Press(selection)
+        MCRB.HeldBind = selection
     elseif selection.BindType == "Dual Edge" then
-        ply:ConCommand(selection.Command)
+        MCRB:Tap(selection)
     elseif selection.BindType == "Burst" then
-        ply:ConCommand("+" .. selection.Command)
+        MCRB:Press(selection)
 
         timer.Simple(selection.BurstLength or 0.1, function()
-            ply:ConCommand("-" .. selection.Command)
+            MCRB:Release(selection)
         end)
     end
-end)
+end
 
-concommand.Add("-arc_radial_bind", function()
-    local activemenu = MCRB.Radials[MCRB.SelectedMenu]
-    local selection = activemenu[MCRB.Selection]
+local function bindReleased()
+    local held = MCRB.HeldBind
+
+    if held then
+        MCRB:Release(held)
+        MCRB.HeldBind = nil
+    end
+
+    local selection = MCRB.SelectedBind
 
     if ! selection then return end
 
-    local ply = LocalPlayer()
-
-    if selection.BindType == "Bind" then
-        ply:ConCommand("-" .. selection.Command)
-    elseif selection.BindType == "Falling Edge" then
-        ply:ConCommand(selection.Command)
+    if selection.BindType == "Falling Edge" then
+        MCRB:Tap(selection)
     elseif selection.BindType == "Dual Edge" then
-        ply:ConCommand(selection.Command)
+        MCRB:Tap(selection)
     end
-end)
+end
+
+concommand.Add("+mcrb_bind", bindPressed)
+concommand.Add("-mcrb_bind", bindReleased)
+concommand.Add("+arc_radial_bind", bindPressed)
+concommand.Add("-arc_radial_bind", bindReleased)
 
 concommand.Add("mcrb_customize", function()
     MCRB:OpenMenu()
@@ -369,7 +522,7 @@ concommand.Add("mcrb_import_data", function()
 end)
 
 concommand.Add("mcrb_import_legacy_data", function()
-    if MCRB:LoadLegacy() then
+    if MCRB.DataManager:LoadLegacy() then
         MCRB:Save()
         chat.AddText(Color(0, 255, 0), "[MCRB] Legacy files imported and converted to new format!")
     else
